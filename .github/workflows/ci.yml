@@ -2,7 +2,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, fix/issue-1]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -27,12 +27,6 @@ jobs:
           repository: demonodojo/sal
           ref: v0.9.0
           path: sal
-      - name: Checkout SAL 0.9 compatible salkit
-        uses: actions/checkout@v4
-        with:
-          repository: demonodojo/salkit
-          ref: f752a926fe24256f304d93874e321e26d21482a8
-          path: salkit
       - name: Install compiler dependencies
         run: |
           sudo apt-get update
@@ -47,3 +41,38 @@ jobs:
           ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
         run: bash test.sh
+
+  release:
+    name: Publish version from Sal.toml
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: pgsal-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish validated version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(python3 -c 'import tomllib; print(tomllib.load(open("Sal.toml", "rb"))["package"]["version"])')"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists"
+            exit 0
+          fi
+          existing="$(git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}")"
+          if [[ -n "$existing" ]]; then
+            tagged_sha="$(printf '%s\n' "$existing" | tail -n 1 | cut -f 1)"
+            if [[ "$tagged_sha" != "$GITHUB_SHA" ]]; then
+              echo "Refusing to publish an existing tag pointing to another commit: $tag" >&2
+              exit 1
+            fi
+          fi
+          gh release create "$tag" --target "$GITHUB_SHA" --title "pgsal $version" --generate-notes

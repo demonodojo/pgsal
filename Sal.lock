@@ -1,1 +1,5 @@
-package = []
+[[package]]
+name = "salkit"
+version = "0.2.1"
+git = "https://github.com/demonodojo/salkit.git"
+rev = "f752a926fe24256f304d93874e321e26d21482a8"

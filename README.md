@@ -40,6 +40,19 @@ En SAL 0.9 se recomienda la API de métodos del resultado (`r.is_ok()`, `r.get(f
 
 Autenticación: `trust`, contraseña en claro, `md5` y `SCRAM-SHA-256`. Sin TLS, `COPY`, ni tipos binarios.
 
+## Instalación (SAL 0.9.0)
+
+En el proyecto consumidor, añade las dependencias directas a `Sal.toml` (SAL 0.9 no instala dependencias transitivas automáticamente):
+
+```toml
+[dependencies]
+pgsal = { github = "demonodojo/pgsal", version = "0.2.0" }
+salkit = { git = "https://github.com/demonodojo/salkit.git", version = "=0.2.1" }
+io = { std = "io" }
+```
+
+Ejecuta `sal install`. La release de pgsal se crea desde `main` únicamente después de que pasen los tests normales y sanitizados; la versión se toma de `Sal.toml`.
+
 ## Tests
 
 ```bash
