@@ -1,11 +1,11 @@
 # pgsal/pg.sal — cliente PostgreSQL en sal puro (protocolo v3 sobre TCP, sin TLS).
 #
-#   c = pg_connect("127.0.0.1", 5432, "postgres", "secreto", "mibd")
-#   if pg_conn_ok(c) == 0
-#       ... pg_conn_error(c)
-#   r = pg_query(c, "SELECT id, nombre FROM t")            # protocolo simple
-#   r = pg_query_params(c, "SELECT * FROM t WHERE id = $1", ps)   # protocolo extendido
-#   pg_ok(r) pg_error(r) pg_rows(r) pg_cols(r) pg_get(r, fila, col) pg_is_null(r, fila, col)
+#   c = pg_connect(&"127.0.0.1", 5432, &"postgres", &"secreto", &"mibd")
+#   if pg_conn_ok(&c) == 0
+#       ... pg_conn_error(&c)
+#   r = pg_query(&c, &"SELECT id, nombre FROM t")            # protocolo simple
+#   r = pg_query_params(&c, &"SELECT * FROM t WHERE id = $1", &ps)   # protocolo extendido
+#   pg_ok(&r) pg_error(&r) pg_rows(&r) pg_cols(&r) pg_get(&r, fila, col) pg_is_null(&r, fila, col)
 #   pg_close(c)
 #
 # Autenticación: trust, password (texto plano), md5 y SCRAM-SHA-256. Todos los valores llegan como texto.
@@ -58,53 +58,53 @@ fn pg_conn_ok(c: &PgConn) -> Int
 fn pg_conn_error(c: &PgConn) -> String ! alloc
     c.err.clone()
 
-fn pg_ok(r: &PgResult) -> Int
-    r.ok
+method PgResult.is_ok(&self) -> Int
+    self.ok
 
-fn pg_error(r: &PgResult) -> String ! alloc
-    r.err.clone()
+method PgResult.error(&self) -> String ! alloc
+    self.err.clone()
 
 # Etiqueta de CommandComplete, p. ej. "INSERT 0 1" o "SELECT 3".
-fn pg_tag(r: &PgResult) -> String ! alloc
-    r.tag.clone()
+method PgResult.command_tag(&self) -> String ! alloc
+    self.tag.clone()
 
-fn pg_rows(r: &PgResult) -> Int
-    r.nrows
+method PgResult.rows(&self) -> Int
+    self.nrows
 
-fn pg_cols(r: &PgResult) -> Int
-    r.ncols
+method PgResult.cols(&self) -> Int
+    self.ncols
 
-fn pg_col_name(r: &PgResult, col: Int) -> String ! alloc
+method PgResult.col_name(&self, col: Int) -> String ! alloc
     if col < 0
         return ""
-    if col >= r.ncols
+    if col >= self.ncols
         return ""
-    r.names.get(col).clone()
+    self.names.get(col).clone()
 
-fn pg_is_null(r: &PgResult, row: Int, col: Int) -> Int
+method PgResult.is_null(&self, row: Int, col: Int) -> Int
     if row < 0
         return 1
-    if row >= r.nrows
+    if row >= self.nrows
         return 1
     if col < 0
         return 1
-    if col >= r.ncols
+    if col >= self.ncols
         return 1
-    r.nulls.get(row * r.ncols + col)
+    self.nulls.get(row * self.ncols + col)
 
 # Valor de la celda como texto ("" si es NULL o está fuera de rango).
-fn pg_get(r: &PgResult, row: Int, col: Int) -> String ! alloc
-    if pg_is_null(r, row, col) != 0
+method PgResult.get(&self, row: Int, col: Int) -> String ! alloc
+    if self.is_null(row, col) != 0
         return ""
-    r.cells.get(row * r.ncols + col).clone()
+    self.cells.get(row * self.ncols + col).clone()
 
-fn pg_get_int(r: &PgResult, row: Int, col: Int) -> Int ! alloc
-    s = pg_get(r, row, col)
+method PgResult.get_int(&self, row: Int, col: Int) -> Int ! alloc
+    s = self.get(row, col)
     sk_parse_int(&s)
 
 # Filas afectadas según la etiqueta (último número); 0 si no hay.
-fn pg_affected(r: &PgResult) -> Int ! alloc
-    t = &r.tag
+method PgResult.affected(&self) -> Int ! alloc
+    t = &self.tag
     n = t.len()
     i = n - 1
     while i >= 0
@@ -112,6 +112,46 @@ fn pg_affected(r: &PgResult) -> Int ! alloc
             return sk_parse_int(&t.slice(i + 1, n))
         i = i - 1
     0
+
+@deprecated("use result.is_ok()")
+fn pg_ok(r: &PgResult) -> Int
+    r.is_ok()
+
+@deprecated("use result.error()")
+fn pg_error(r: &PgResult) -> String ! alloc
+    r.error()
+
+@deprecated("use result.command_tag()")
+fn pg_tag(r: &PgResult) -> String ! alloc
+    r.command_tag()
+
+@deprecated("use result.rows()")
+fn pg_rows(r: &PgResult) -> Int
+    r.rows()
+
+@deprecated("use result.cols()")
+fn pg_cols(r: &PgResult) -> Int
+    r.cols()
+
+@deprecated("use result.col_name()")
+fn pg_col_name(r: &PgResult, col: Int) -> String ! alloc
+    r.col_name(col)
+
+@deprecated("use result.is_null()")
+fn pg_is_null(r: &PgResult, row: Int, col: Int) -> Int
+    r.is_null(row, col)
+
+@deprecated("use result.get()")
+fn pg_get(r: &PgResult, row: Int, col: Int) -> String ! alloc
+    r.get(row, col)
+
+@deprecated("use result.get_int()")
+fn pg_get_int(r: &PgResult, row: Int, col: Int) -> Int ! alloc
+    r.get_int(row, col)
+
+@deprecated("use result.affected()")
+fn pg_affected(r: &PgResult) -> Int ! alloc
+    r.affected()
 
 fn pg_result_err(msg: String) -> PgResult ! alloc
     PgResult(0, msg, "", 0, 0, List.new[String](), List.new[String](), List.new[Int]())
@@ -179,7 +219,7 @@ fn pr_str(b: &Bytes, off: Int, n: Int) -> String ! alloc
 fn pg_send(fd: Int, b: &Bytes, n: Int) -> Int ! io
     pos = 0
     while pos < n
-        k = write_fd(fd, b.ptr() + pos, n - pos)
+        k = Fd.new(fd).write(b.ptr() + pos, n - pos)
         if k <= 0
             return 1
         pos = pos + k
@@ -196,7 +236,7 @@ fn pg_read_exact(fd: Int, buf: &Bytes, off: Int, n: Int, timeout_ms: Int) -> Int
         slice = left
         if slice > 200
             slice = 200
-        k = read_timeout_fd(fd, buf.ptr() + off + got, n - got, slice)
+        k = Fd.new(fd).read_timeout(buf.ptr() + off + got, n - got, slice)
         if k > 0
             got = got + k
         elsif k == 0
@@ -265,7 +305,7 @@ fn pg_connect_fd(host: &String, port: Int) -> Int ! io, alloc
 fn pg_md5_password(user: &String, password: &String, salt: &Bytes, salt_off: Int) -> String ! alloc
     inner = md5_hex(&(password + user))
     buf = Bytes.new(40)
-    buf.write_str(0, inner)
+    buf.write_str(0, &inner)
     buf.copy(32, salt, salt_off, 4)
     "md5" + md5_hex_bytes(&buf, 36)
 
@@ -313,7 +353,7 @@ fn pg_connect(host: &String, port: Int, user: &String, password: &String, databa
     o = pw_cstr(&mut b, o, database)
     o = pw_u8(&mut b, o, 0)
     if pg_send(fd, &b, o) != 0
-        close_fd(fd)
+        Fd.new(fd).close()
         return pg_conn_fail("fallo enviando StartupMessage")
     done = 0
     err = ""
@@ -368,7 +408,7 @@ fn pg_connect(host: &String, port: Int, user: &String, password: &String, databa
         elsif m.kind == 90
             done = 1
     if done == 2
-        close_fd(fd)
+        Fd.new(fd).close()
         return pg_conn_fail(err)
     PgConn(fd, "")
 
@@ -380,7 +420,7 @@ fn pg_close(c: PgConn) -> Int ! io, alloc
     o = pw_u8(&mut b, 0, 88)
     o = pw_i32(&mut b, o, 4)
     pg_send(c.fd, &b, o)
-    close_fd(c.fd)
+    Fd.new(c.fd).close()
 
 # ------------------------------------------------------------------ consultas
 
@@ -471,7 +511,7 @@ fn pg_params_size(params: &List[String]) -> Int ! alloc
     total
 
 # Consulta con parámetros $1, $2, … (protocolo extendido, valores en texto).
-fn pg_query_params(c: &PgConn, sql: &String, params: &Int) -> PgResult ! io, alloc
+fn pg_query_params(c: &PgConn, sql: &String, params: &List[String]) -> PgResult ! io, alloc
     if c.fd < 0
         return pg_result_err("conexión cerrada")
     np = params.len()
@@ -522,10 +562,10 @@ fn pg_query_params(c: &PgConn, sql: &String, params: &Int) -> PgResult ! io, all
 # Ejecuta una sentencia sin resultado; devuelve "" si fue bien o el error.
 fn pg_exec(c: &PgConn, sql: &String) -> String ! io, alloc
     r = pg_query(c, sql)
-    if pg_ok(&r) != 0
+    if r.is_ok() != 0
         ""
     else
-        pg_error(&r)
+        r.error()
 
 # ------------------------------------------------------------------ escapado
 

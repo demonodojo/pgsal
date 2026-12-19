@@ -11,8 +11,8 @@ fn main() -> Int ! io, alloc
         return 1                                   # pg_conn_error(c) dice por qué
     r = pg_query(&c, &"SELECT id, nombre FROM t")
     i = 0
-    while i < pg_rows(&r)
-        print_str(pg_get(&r, i, 1))
+    while i < r.rows()
+        print_str(r.get(i, 1))
         i = i + 1
     ps = List.new[String]()
     ps.push("Ana")
@@ -22,6 +22,8 @@ fn main() -> Int ! io, alloc
 ```
 
 `PgResult` posee sus listas y cadenas. Los accesores reciben `&PgResult` y los que devuelven texto entregan un `String` propio, independiente de la vida del resultado. No hay asas de cadenas ni liberación manual de resultados.
+
+En SAL 0.9 se recomienda la API de métodos del resultado (`r.is_ok()`, `r.get(fila, col)`, `r.col_name(col)`, `r.command_tag()`). Las funciones `pg_*` de acceso siguen disponibles como envoltorios prestados.
 
 ## API
 
@@ -45,5 +47,7 @@ Autenticación: `trust`, contraseña en claro, `md5` y `SCRAM-SHA-256`. Sin TLS,
 # o a mano:
 docker compose up -d --wait && sal install && sal test
 ```
+
+El CI compila SAL desde `v0.9.0`, ejecuta las pruebas normales y repite la suite con `SAL_SANITIZE=1`, ASan, LSan y UBSan. Para ejecutarlo localmente: `SAL_SANITIZE=1 ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 ./test.sh`.
 
 El compose (`postgres:16-alpine`, puerto `127.0.0.1:55432`) crea usuarios `sal_md5`, `sal_plain`, `sal_trust` y `sal_scram` para probar cada método (`initdb/01-users.sh`).

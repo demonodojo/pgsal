@@ -1,0 +1,49 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main, fix/issue-1]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [normal, sanitize]
+    steps:
+      - name: Checkout pgsal
+        uses: actions/checkout@v4
+        with:
+          path: pgsal
+      - name: Checkout SAL 0.9.0
+        uses: actions/checkout@v4
+        with:
+          repository: demonodojo/sal
+          ref: v0.9.0
+          path: sal
+      - name: Checkout SAL 0.9 compatible salkit
+        uses: actions/checkout@v4
+        with:
+          repository: demonodojo/salkit
+          ref: f752a926fe24256f304d93874e321e26d21482a8
+          path: salkit
+      - name: Install compiler dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+      - name: Build pinned compiler
+        working-directory: sal
+        run: cargo build --locked --release --bin sal --bin standard
+      - name: Run PostgreSQL integration and crypto tests
+        working-directory: pgsal
+        env:
+          SAL_SANITIZE: ${{ matrix.mode == 'sanitize' && '1' || '0' }}
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: bash test.sh
