@@ -1,0 +1,27 @@
+import "../../pg.sal"
+import "support/assert.sal"
+
+# The result is local; the returned text must remain independently owned.
+fn read_scalar(c: &PgConn) -> String ! io, alloc
+    r = pg_query(c, &"SELECT 'first value' AS scalar")
+    r.get(0, 0)
+
+fn main() -> Int ! io, alloc
+    c = pg_connect(&"127.0.0.1", 55432, &"sal_trust", &"", &"pgsal")
+    if pg_conn_ok(&c) == 0
+        return 1
+    f = 0
+    saved = read_scalar(&c)
+    r = pg_query(&c, &"SELECT 'second value' AS second, '' AS empty, NULL AS missing")
+    f = f + ck_int(r.is_ok(), 1, 1)
+    f = f + ck_str(&saved, &"first value", 2)
+    f = f + ck_str(&r.get(0, 0), &"second value", 3)
+    f = f + ck_str(&r.col_name(0), &"second", 4)
+    f = f + ck_str(&r.command_tag(), &"SELECT 1", 5)
+    f = f + ck_int(r.is_null(0, 1), 0, 6)
+    f = f + ck_int(r.is_null(0, 2), 1, 7)
+    f = f + ck_str(&r.get(0, 1), &"", 8)
+    f = f + ck_str(&r.get(0, 2), &"", 9)
+    pg_close(c)
+    f = f + ck_str(&r.get(0, 0), &"second value", 10)
+    f

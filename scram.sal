@@ -24,58 +24,58 @@ fn b64_val(c: Int) -> Int
     0 - 1
 
 # Decodifica base64 estándar (con o sin relleno) a un Bytes de longitud exacta.
-fn b64_decode(s: String) -> Bytes ! alloc
-    n = str_len(s)
+fn b64_decode(s: &String) -> Bytes ! alloc
+    n = s.len()
     while n > 0
-        if str_char(s, n - 1) == 61
+        if s.char(n - 1) == 61
             n = n - 1
         else
             return b64_decode_n(s, n)
     b64_decode_n(s, n)
 
-fn b64_decode_n(s: String, n: Int) -> Bytes ! alloc
+fn b64_decode_n(s: &String, n: Int) -> Bytes ! alloc
     outlen = n * 6 / 8
-    out = bytes_new(outlen + 1)
+    out = Bytes.new(outlen)
     acc = 0
     bits = 0
     o = 0
     i = 0
     while i < n
-        v = b64_val(str_char(s, i))
+        v = b64_val(s.char(i))
         if v >= 0
             acc = (acc << 6) | v
             bits = bits + 6
             if bits >= 8
                 bits = bits - 8
                 if o < outlen
-                    x = bytes_set_u8(out, o, (acc >> bits) & 255)
+                    out.set_u8(o, (acc >> bits) & 255)
                     o = o + 1
         i = i + 1
-    bytes_view(out, 0, outlen)
+    out
 
-fn scram_bytes_of(s: String) -> Bytes ! alloc
-    b = bytes_new(str_len(s) + 1)
-    x = str_bytes_copy(b, 0, s)
+fn scram_bytes_of(s: &String) -> Bytes ! alloc
+    b = Bytes.new(s.len() + 1)
+    b.write_str(0, s)
     b
 
 fn scram_nonce() -> String ! io, alloc
-    raw = bytes_new(18)
-    x = getrandom_buf(raw, 18)
-    b64_encode(raw)
+    raw = Bytes.new(18)
+    getrandom_buf(&raw, 18)
+    b64_encode(&raw)
 
 # Valor del atributo `k=` en una lista "r=..,s=..,i=..".
-fn scram_attr(msg: String, key: String) -> String ! alloc
-    n = str_len(msg)
+fn scram_attr(msg: &String, key: &String) -> String ! alloc
+    n = msg.len()
     start = 0
     while start < n
-        e = sk_index_from(msg, ",", start)
+        e = sk_index_from(msg, &",", start)
         if e < 0
             e = n
-        part = str_slice(msg, start, e)
-        if str_len(part) > 2
-            if str_char(part, 0) == str_char(key, 0)
-                if str_char(part, 1) == 61
-                    return str_slice(part, 2, str_len(part))
+        part = msg.slice(start, e)
+        if part.len() > 2
+            if part.char(0) == key.char(0)
+                if part.char(1) == 61
+                    return part.slice(2, part.len())
         start = e + 1
     ""
 
@@ -89,28 +89,28 @@ fn scram_fail(why: String) -> ScramProof ! alloc
     ScramProof("", "", why)
 
 # Calcula el mensaje client-final a partir de client-first-bare y server-first.
-fn scram_proof(password: String, client_first_bare: String, client_nonce: String, server_first: String) -> ScramProof ! alloc
-    rnonce = scram_attr(server_first, "r")
-    salt_b64 = scram_attr(server_first, "s")
-    iters = sk_parse_int(scram_attr(server_first, "i"))
-    if sk_starts_with(rnonce, client_nonce) == 0
+fn scram_proof(password: &String, client_first_bare: &String, client_nonce: &String, server_first: &String) -> ScramProof ! alloc
+    rnonce = scram_attr(server_first, &"r")
+    salt_b64 = scram_attr(server_first, &"s")
+    iters = sk_parse_int(&scram_attr(server_first, &"i"))
+    if sk_starts_with(&rnonce, client_nonce) == 0
         return scram_fail("SCRAM: el nonce del servidor no extiende el del cliente")
     if iters <= 0
         return scram_fail("SCRAM: número de iteraciones inválido")
-    salt = b64_decode(salt_b64)
+    salt = b64_decode(&salt_b64)
     pw = scram_bytes_of(password)
-    salted = pbkdf2_sha256(pw, str_len(password), salt, bytes_len(salt), iters)
-    ckey = hmac_sha256(salted, 32, scram_bytes_of("Client Key"), 10)
-    stored = sha256(ckey, 32)
+    salted = pbkdf2_sha256(&pw, password.len(), &salt, salt.len(), iters)
+    ckey = hmac_sha256(&salted, 32, &scram_bytes_of(&"Client Key"), 10)
+    stored = sha256(&ckey, 32)
     without_proof = "c=biws,r=" + rnonce
     auth_message = client_first_bare + "," + server_first + "," + without_proof
-    am = scram_bytes_of(auth_message)
-    csig = hmac_sha256(stored, 32, am, str_len(auth_message))
-    proof = bytes_new(32)
+    am = scram_bytes_of(&auth_message)
+    csig = hmac_sha256(&stored, 32, &am, auth_message.len())
+    proof = Bytes.new(32)
     i = 0
     while i < 32
-        x = bytes_set_u8(proof, i, bytes_get_u8(ckey, i) ^ bytes_get_u8(csig, i))
+        proof.set_u8(i, ckey.get_u8(i) ^ csig.get_u8(i))
         i = i + 1
-    skey = hmac_sha256(salted, 32, scram_bytes_of("Server Key"), 10)
-    ssig = hmac_sha256(skey, 32, am, str_len(auth_message))
-    ScramProof(without_proof + ",p=" + b64_encode(proof), b64_encode(ssig), "")
+    skey = hmac_sha256(&salted, 32, &scram_bytes_of(&"Server Key"), 10)
+    ssig = hmac_sha256(&skey, 32, &am, auth_message.len())
+    ScramProof(without_proof + ",p=" + b64_encode(&proof), b64_encode(&ssig), "")
