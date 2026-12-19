@@ -167,10 +167,13 @@ fn pbkdf2_sha256(pass: &Bytes, plen: Int, salt: &Bytes, slen: Int, iters: Int) -
     n = 1
     while n < iters
         nu = hmac_sha256(pass, plen, &u, 32)
+        # SAL 0.9.0 does not drop the previous returned Bytes on this reassignment.
+        bytes_free(u)
         u = nu
         i = 0
         while i < 32
             acc.set_u8(i, acc.get_u8(i) ^ u.get_u8(i))
             i = i + 1
         n = n + 1
+    bytes_free(u)
     acc

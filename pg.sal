@@ -279,13 +279,12 @@ fn pg_parse_error(m: &PgMsg) -> String ! alloc
             i = m.len
         else
             e = pr_cstr_end(&m.body, i + 1, m.len)
-            v = pr_str(&m.body, i + 1, e - (i + 1))
             if f == 83
-                sev = v
+                sev = pr_str(&m.body, i + 1, e - (i + 1))
             elsif f == 67
-                code = v
+                code = pr_str(&m.body, i + 1, e - (i + 1))
             elsif f == 77
-                text = v
+                text = pr_str(&m.body, i + 1, e - (i + 1))
             i = e + 1
     sev + " " + code + ": " + text
 
@@ -363,7 +362,7 @@ fn pg_connect(host: &String, port: Int, user: &String, password: &String, databa
     while done == 0
         m = pg_read_msg(fd)
         if m.err.len() > 0
-            err = m.err
+            err = m.err.clone()
             done = 2
         elsif m.kind == 82
             code = pr_i32(&m.body, 0)
@@ -387,10 +386,10 @@ fn pg_connect(host: &String, port: Int, user: &String, password: &String, databa
             elsif code == 11
                 proof = scram_proof(password, &bare, &cnonce, &pr_str(&m.body, 4, m.len - 4))
                 if proof.err.len() > 0
-                    err = proof.err
+                    err = proof.err.clone()
                     done = 2
                 else
-                    expect_sig = proof.server_sig
+                    expect_sig = proof.server_sig.clone()
                     if pg_send_sasl_response(fd, &proof.final) != 0
                         err = "fallo enviando SASLResponse"
                         done = 2
@@ -437,7 +436,7 @@ fn pg_collect(fd: Int) -> PgResult ! io, alloc
     while done == 0
         m = pg_read_msg(fd)
         if m.err.len() > 0
-            err = m.err
+            err = m.err.clone()
             done = 2
         elsif m.kind == 84
             ncols = pr_i16(&m.body, 0)
