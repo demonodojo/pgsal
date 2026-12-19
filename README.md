@@ -11,8 +11,8 @@ fn main() -> Int ! io, alloc
         return 1                                   # pg_conn_error(c) dice por qué
     r = pg_query(c, "SELECT id, nombre FROM t")
     i = 0
-    while i < pg_rows(r)
-        print_str(pg_get(r, i, 1))
+    while i < pg_rows(&r)
+        print_str(pg_get(&r, i, 1))
         i = i + 1
     ps = sk_sl_new()
     x = sk_sl_push(ps, "Ana")
@@ -20,6 +20,8 @@ fn main() -> Int ! io, alloc
     x = pg_close(c)
     0
 ```
+
+`PgResult` posee sus listas y cadenas. Los accesores reciben `&PgResult` y los que devuelven texto entregan un `String` propio, independiente de la vida del resultado. No hay asas de cadenas ni liberación manual de resultados.
 
 ## API
 

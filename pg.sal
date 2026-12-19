@@ -25,17 +25,17 @@ struct PgConn
     fd: Int
     err: String
 
-# Resultado de una consulta. `names`, `cells` y `nulls` son asas (vec) de columnas y celdas
-# en orden de fila.
+# Resultado de una consulta. Las listas poseen sus elementos; las celdas están
+# en orden de fila. Un resultado no depende de la vida del mensaje ni de la conexión.
 struct PgResult
     ok: Int
     err: String
     tag: String
     ncols: Int
     nrows: Int
-    names: Int
-    cells: Int
-    nulls: Int
+    names: List[String]
+    cells: List[String]
+    nulls: List[Int]
 
 # Mensaje recibido: tipo, longitud del cuerpo y cuerpo.
 struct PgMsg
@@ -58,30 +58,30 @@ fn pg_conn_ok(c: PgConn) -> Int
 fn pg_conn_error(c: PgConn) -> String
     c.err
 
-fn pg_ok(r: PgResult) -> Int
+fn pg_ok(r: &PgResult) -> Int
     r.ok
 
-fn pg_error(r: PgResult) -> String
-    r.err
+fn pg_error(r: &PgResult) -> String ! alloc
+    r.err.clone()
 
 # Etiqueta de CommandComplete, p. ej. "INSERT 0 1" o "SELECT 3".
-fn pg_tag(r: PgResult) -> String
-    r.tag
+fn pg_tag(r: &PgResult) -> String ! alloc
+    r.tag.clone()
 
-fn pg_rows(r: PgResult) -> Int
+fn pg_rows(r: &PgResult) -> Int
     r.nrows
 
-fn pg_cols(r: PgResult) -> Int
+fn pg_cols(r: &PgResult) -> Int
     r.ncols
 
-fn pg_col_name(r: PgResult, col: Int) -> String
+fn pg_col_name(r: &PgResult, col: Int) -> String ! alloc
     if col < 0
         return ""
     if col >= r.ncols
         return ""
-    str_from_int(vec_get(r.names, col))
+    r.names.get(col).clone()
 
-fn pg_is_null(r: PgResult, row: Int, col: Int) -> Int
+fn pg_is_null(r: &PgResult, row: Int, col: Int) -> Int
     if row < 0
         return 1
     if row >= r.nrows
@@ -90,34 +90,31 @@ fn pg_is_null(r: PgResult, row: Int, col: Int) -> Int
         return 1
     if col >= r.ncols
         return 1
-    vec_get(r.nulls, row * r.ncols + col)
+    r.nulls.get(row * r.ncols + col)
 
 # Valor de la celda como texto ("" si es NULL o está fuera de rango).
-fn pg_get(r: PgResult, row: Int, col: Int) -> String
+fn pg_get(r: &PgResult, row: Int, col: Int) -> String ! alloc
     if pg_is_null(r, row, col) != 0
         return ""
-    str_from_int(vec_get(r.cells, row * r.ncols + col))
+    r.cells.get(row * r.ncols + col).clone()
 
-fn pg_get_int(r: PgResult, row: Int, col: Int) -> Int ! alloc
+fn pg_get_int(r: &PgResult, row: Int, col: Int) -> Int ! alloc
     s = pg_get(r, row, col)
-    if str_len(s) > 0
-        if str_char(s, 0) == 45
-            return 0 - sk_parse_int(str_slice(s, 1, str_len(s)))
-    sk_parse_int(s)
+    sk_parse_int(&s)
 
 # Filas afectadas según la etiqueta (último número); 0 si no hay.
-fn pg_affected(r: PgResult) -> Int ! alloc
-    t = r.tag
+fn pg_affected(r: &PgResult) -> Int ! alloc
+    t = &r.tag
     n = str_len(t)
     i = n - 1
     while i >= 0
         if str_char(t, i) == 32
-            return sk_parse_int(str_slice(t, i + 1, n))
+            return sk_parse_int(&t.slice(i + 1, n))
         i = i - 1
     0
 
 fn pg_result_err(msg: String) -> PgResult ! alloc
-    PgResult(0, msg, "", 0, 0, vec_new(), vec_new(), vec_new())
+    PgResult(0, msg, "", 0, 0, List.new[String](), List.new[String](), List.new[Int]())
 
 # ------------------------------------------------------------------ escritura de mensajes
 
@@ -392,9 +389,9 @@ fn pg_close(c: PgConn) -> Int ! io, alloc
 
 # Lee respuestas hasta ReadyForQuery y arma el resultado.
 fn pg_collect(fd: Int) -> PgResult ! io, alloc
-    names = vec_new()
-    cells = vec_new()
-    nulls = vec_new()
+    names = List.new[String]()
+    cells = List.new[String]()
+    nulls = List.new[Int]()
     ncols = 0
     nrows = 0
     tag = ""
@@ -411,7 +408,7 @@ fn pg_collect(fd: Int) -> PgResult ! io, alloc
             i = 0
             while i < ncols
                 e = pr_cstr_end(m.body, off, m.len)
-                x = vec_push(names, str_as_int(pr_str(m.body, off, e - off)))
+                names.push(pr_str(m.body, off, e - off))
                 off = e + 1 + 18
                 i = i + 1
         elsif m.kind == 68
@@ -422,11 +419,11 @@ fn pg_collect(fd: Int) -> PgResult ! io, alloc
                 len = pr_i32(m.body, off)
                 off = off + 4
                 if len < 0
-                    x = vec_push(cells, str_as_int(""))
-                    y = vec_push(nulls, 1)
+                    cells.push("")
+                    nulls.push(1)
                 else
-                    x = vec_push(cells, str_as_int(pr_str(m.body, off, len)))
-                    y = vec_push(nulls, 0)
+                    cells.push(pr_str(m.body, off, len))
+                    nulls.push(0)
                     off = off + len
                 i = i + 1
             nrows = nrows + 1
@@ -533,10 +530,10 @@ fn pg_query_params(c: PgConn, sql: String, params: Int) -> PgResult ! io, alloc
 # Ejecuta una sentencia sin resultado; devuelve "" si fue bien o el error.
 fn pg_exec(c: PgConn, sql: String) -> String ! io, alloc
     r = pg_query(c, sql)
-    if pg_ok(r) != 0
+    if pg_ok(&r) != 0
         ""
     else
-        pg_error(r)
+        pg_error(&r)
 
 # ------------------------------------------------------------------ escapado
 
